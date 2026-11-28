@@ -1,0 +1,37 @@
+flowchart LR
+      subgraph RX["rx domain: PHY receive clock, 25 MHz"]
+          MII_IN["MII RX pins<br/>(registered)"] --> RXU["RX unit<br/>MAC/IP/UDP filter, FCS check"]
+          RXU --> RXRING[("RX ring, protocol copy<br/>8 slots × 2 KiB + meta")]
+          RXU --> FRXRING[("RX ring, feed copy<br/>8 slots × 2 KiB + meta")]
+          FRXRING --> FEED["Feed<br/>network front + DEEP+ adapter<br/>cut-through, seq-gap check"]
+          FEED --> OPFIFO[("Order FIFO<br/>64 BookEvents, LUT RAM<br/>id, new id, price, misc, meta")]
+      end
+
+      subgraph CORE["core domain: 100 MHz from the PLL"]
+          OPFIFO --> ORD["Order table unit<br/>find / insert / modify / delete"]
+          ORD <--> OT[("Order table, block RAM<br/>4,096 bucket heads<br/>4,095 nodes: id, info, next<br/>free stack")]
+          ORD --> LVLFIFO[("Level FIFO<br/>64 changes, LUT RAM")]
+          LVLFIFO --> BOOK["Book unit<br/>apply change, walk,<br/>top-5 depth record"]
+          BOOK <--> POOL[("Level pool, block RAM<br/>2,047 nodes: price, size, next<br/>+ second read-port copy<br/>free list")]
+          BOOK <--> HEADS[("List heads<br/>16 symbols × 2 sides<br/>(registers)")]
+          BOOK --> DEPTH[("Depth FIFO<br/>64 × 1,024-bit records<br/>+ symbol slot")]
+          DEPTH --> ENG["Engine<br/>Read → Feature → Decide → Check<br/>→ Commit → Emit"]
+          ENG <--> ST[("Per-symbol state, registers<br/>strategy signals ×16<br/>risk: positions, rate windows")]
+          STRAT["Strategy<br/>book imbalance"] -.-> ENG
+          RISK["Risk module<br/>size, collar, position, rate"] -.-> ENG
+          ENG --> OUT[("Out FIFO<br/>1,024 × 64-bit<br/>128 order entries")]
+          OUT --> PROTO["Protocol unit<br/>order frames, ARP, ICMP,<br/>beacons, status"]
+          RXRING --> PROTO
+          ROM[("Template ROM<br/>512 × 9-bit")] --> PROTO
+          PROTO --> TXRING[("TX ring<br/>4 slots × 2 KiB + meta")]
+          CLK["Cycle counter<br/>timestamps"] -.-> BOOK
+          CLK -.-> ENG
+      end
+
+      subgraph TX["tx domain: PHY transmit clock, 25 MHz"]
+          TXRING --> TXU["TX unit<br/>preamble, FCS"]
+          TXU --> MII_OUT["MII TX pins<br/>(IOB registers)"]
+      end
+
+      HOSTIN(["IEX DEEP+ multicast<br/>(replayed by host)"]) --> MII_IN
+      MII_OUT --> HOSTOUT(["Host: order frames<br/>checked against reference,<br/>paper-traded"])

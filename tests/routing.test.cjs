@@ -344,4 +344,28 @@ for (const edge of renderedEdges) {
   assert.deepEqual(pipeline.nodes.filter(v => v.shape === 'subroutine').map(v => v.label), ['llama-server (chat)\nOpenAI-compatible', 'llama-server (embeddings)']);
   assert.throws(() => buildGraph('flowchart LR\n  a[[Label]'), /Line 2: Expected \]\] after subroutine label/);
 }
+{
+  const source = fs.readFileSync(path.join(__dirname, 'fixtures/fpga-flowchart.mmd'), 'utf8');
+  const fpga = verify(source);
+  assert.equal(fpga.nodes.length, 26);
+  assert.equal(fpga.edges.length, 27);
+  assert.deepEqual(fpga.subgraphs.map(g => g.id), ['RX', 'CORE', 'TX']);
+  const hostIn = fpga.nodes.findIndex(v => v.id === 'HOSTIN');
+  const hostOut = fpga.nodes.findIndex(v => v.id === 'HOSTOUT');
+  assert.deepEqual(fpga.nodes[hostIn].lines, ['IEX DEEP+ multicast', '(replayed by host)']);
+  assert.deepEqual(fpga.nodes[hostOut].lines, ['Host: order frames', 'checked against reference,', 'paper-traded']);
+  assert(fpga.edges.some(e => e.from === hostIn && fpga.nodes[e.to].id === 'MII_IN'));
+  assert(fpga.edges.some(e => fpga.nodes[e.from].id === 'MII_OUT' && e.to === hostOut));
+  for (const direction of ['RL', 'TB', 'BT']) verify(source.replace('flowchart LR', 'flowchart ' + direction));
+  elements.length = 0;
+  draw(fpga);
+  for (const i of [hostIn, hostOut]) {
+    const rendered = elements.find(e => e.attrs['data-node'] === i);
+    const outline = rendered.children.find(child => child.tag === 'rect');
+    assert.equal(fpga.nodes[i].shape, 'stadium');
+    assert.equal(outline.attrs.rx, outline.attrs.height / 2);
+  }
+  assert.equal(verify('flowchart TB\na([Unquoted]) --> b').nodes[0].label, 'Unquoted');
+  assert.throws(() => buildGraph('flowchart LR\na(["Open"]'), /Line 2: Expected \]\) after stadium label/);
+}
 console.log(`Passed: ${checked} orthogonal segments avoid every block, across all directions, feedback cycles, self-loops, long edges, and varying node sizes.`);

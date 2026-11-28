@@ -38,6 +38,15 @@ function buildGraph(source) {
   // decoded, so an escaped &lt;br&gt; stays visible text. Mermaid entity codes
   // (#lt; #60;) and common HTML entities (&lt; &amp;) are decoded.
   const named = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: '\u00a0' };
+  const flowchartShapes = {
+    '[': ['rect', ']'],
+    '(': ['round', ')'],
+    '{': ['diamond', '}'],
+    '((': ['circle', ')', ')'],
+    '([': ['stadium', ']', ')'],
+    '[(': ['cylinder', ')', ']'],
+    '[[': ['subroutine', ']', ']']
+  };
   function decodeLabel(label) {
     return label.split(/<\/?br\s*\/?\s*>|\\n/i).map(line => line.replace(/&([a-z]+);|#([a-z0-9]+);/gi, (entity, html, code) => {
       const name = (html || code).toLowerCase();
@@ -250,20 +259,16 @@ function buildGraph(source) {
       skip(); const m = text.slice(p).match(/^[A-Za-z0-9_]+(?:-(?!->)[A-Za-z0-9_]+)*/);
       if (!m) fail(li + 1, 'Expected node ID near ' + text.slice(p, p + 40));
       const id = m[0]; p += id.length; skip();
-      const opening = text[p], close = { '[': ']', '(': ')', '{': '}' }[opening];
-      if (close) {
+      const form = flowchartShapes[text.slice(p, p + 2)] || flowchartShapes[text[p]];
+      if (!form) return node(id);
+      const [shape, close, suffix] = form;
+      p += suffix ? 2 : 1;
+      const label = readLabel(close);
+      if (suffix) {
+        if (text[p] !== suffix) fail(li + 1, 'Expected ' + close + suffix + ' after ' + shape + ' label.');
         p++;
-        const circle = opening === '(' && text[p] === '(', cylinder = opening === '[' && text[p] === '(';
-        const subroutine = opening === '[' && text[p] === '[';
-        if (circle || cylinder || subroutine) p++;
-        const label = readLabel(cylinder ? ')' : close);
-        if (circle || cylinder || subroutine) {
-          if (text[p] !== close) fail(li + 1, circle ? 'Expected )) after circle label.' : cylinder ? 'Expected )] after cylinder label.' : 'Expected ]] after subroutine label.');
-          p++;
-        }
-        return node(id, decodeLabel(label), circle ? 'circle' : cylinder ? 'cylinder' : subroutine ? 'subroutine' : opening === '(' ? 'round' : opening === '{' ? 'diamond' : 'rect');
       }
-      return node(id);
+      return node(id, decodeLabel(label), shape);
     }
     while (p < text.length) {
       skip(); if (text.startsWith('%%', p)) break;
@@ -419,6 +424,8 @@ function buildGraph(source) {
   for (const v of nodes) { v.lines = wrap(v.label); v.w = 240; v.h = Math.max(64, v.lines.length * 17 + 28); if (v.shape === 'diamond') { v.w = 300; v.h *= 1.65; } if (v.shape === 'cylinder') v.h += 20; }
   for (const v of nodes) if (v.shape === 'start' || v.shape === 'end') { v.w = v.h = 24; v.lines = []; }
   for (const v of nodes) if (v.shape === 'circle') v.w = v.h = Math.max(64, v.lines.length * 17 + 28, ...v.lines.map(line => Array.from(line).length * 9 + 28));
+  // Leave the full label width between the semicircular ends.
+  for (const v of nodes) if (v.shape === 'stadium') v.w += v.h;
   const layerSizes = layers.map(layer => ({ depth: layer.reduce((m, i) => Math.max(m, horizontal ? nodes[i].w : nodes[i].h), 0), breadth: layer.reduce((sum, i) => sum + (horizontal ? nodes[i].h : nodes[i].w) + 32, 0) - 32 }));
   const outgoingLanes = new Int32Array(layers.length), incomingLanes = new Int32Array(layers.length);
   let longEdges = 0;
@@ -651,7 +658,10 @@ flowchart LR
         const rx = v.w / 2, body = v.h - 20;
         g.append(el('path', { ...attrs, d: `M${v.x},${v.y + 10} a${rx},10 0 0 1 ${v.w},0 v${body} a${rx},10 0 0 1 ${-v.w},0 z m0,0 a${rx},10 0 0 0 ${v.w},0` }));
       }
-      else g.append(el('rect', { ...attrs, x: v.x, y: v.y, width: v.w, height: v.h, rx: v.shape === 'round' ? 24 : 7 }));
+      else {
+        const rx = v.shape === 'stadium' ? v.h / 2 : v.shape === 'round' ? 24 : 7;
+        g.append(el('rect', { ...attrs, x: v.x, y: v.y, width: v.w, height: v.h, rx }));
+      }
       if (v.shape === 'subroutine') {
         // Subroutines repeat the side edges just inside the box.
         for (const x of [v.x + 10, v.x + v.w - 10]) g.append(el('line', { x1: x, x2: x, y1: v.y, y2: v.y + v.h, stroke: attrs.stroke, 'stroke-width': 1.3, 'pointer-events': 'none' }));
