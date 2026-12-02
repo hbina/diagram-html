@@ -27,9 +27,11 @@
         <p>A custom parser, supporting a subset of Mermaid flowchart, state diagram and sequence diagram syntax. No Mermaid library is used.</p>
         <p><code>flowchart LR</code> or <code>graph TB</code>; directions LR, RL, TB, TD, BT. Nodes:
           <code>a[Label]</code>, <code>a("Label")</code>, <code>a(("Circle"))</code>, <code>a(["Stadium"])</code>,
-          <code>a[("Database")]</code>, <code>a[["Subroutine"]]</code>, <code>a{Decision}</code>, or bare IDs. Edges:
+          <code>a[("Database")]</code>, <code>a[["Subroutine"]]</code>, <code>a[/Input/]</code>,
+          <code>a&gt;Flag]</code>, <code>a{Decision}</code>, or bare IDs. Edges:
           <code>a --&gt; b</code>, <code>a &lt;--&gt; b</code>, <code>a --&gt;|label| b</code>, <code>a -- "label" --&gt; b</code>, <code>a --- b</code>,
-          <code>a -. select .-&gt; b</code>, <code>a -.-&gt;|label| b</code>, <code>a -.- b</code>; chains are accepted.
+          <code>a -. select .-&gt; b</code>, <code>a -.-&gt;|label| b</code>, <code>a -.- b</code>,
+          <code>a ==&gt;|label| b</code>; chains are accepted.
           Separate
           statements with newlines or semicolons. IDs use letters, numbers, underscores or hyphens.
         </p>
@@ -42,7 +44,7 @@
           the current layout uses the root flowchart direction for all groups.
           Groups use consecutive rows or columns with up to four nodes per band.</p>
         <p>Define colors with <code>classDef name fill:#fff3cd,stroke:#ad7b00,color:#302400;</code>
-          and apply them with <code>class a,b name;</code>. These three properties accept hex or named colors.
+          and apply them with <code>class a,b name;</code> or <code>a:::name</code>. These three properties accept hex or named colors.
           Other styling directives are unsupported and report errors.</p>
         <p>Basic <code>stateDiagram-v2</code> diagrams support <code>state "Label" as ID</code>,
           <code>ID: Label</code>, <code>a --&gt; b: Transition label</code>, and <code>[*]</code> start/end markers.

@@ -368,4 +368,34 @@ for (const edge of renderedEdges) {
   assert.equal(verify('flowchart TB\na([Unquoted]) --> b').nodes[0].label, 'Unquoted');
   assert.throws(() => buildGraph('flowchart LR\na(["Open"]'), /Line 2: Expected \]\) after stadium label/);
 }
+{
+  // The Ethernet IR exporter combines inline classes, asymmetric labels and thick feedback arrows.
+  const source = `flowchart LR
+    param[/"param config: ethernet::Config"/]:::boundary
+    input>"input mii<br/>registered"]:::boundary
+    param --> logic
+    input --> logic
+    logic ==>|next| state["state: Bits#lt;32#gt;"]:::reg --> logic
+    classDef boundary fill:#eef,stroke:#669
+    classDef reg fill:#ddd,stroke:#555`;
+  const graph = verify(source);
+  assert.deepEqual(graph.nodes.slice(0, 2).map(v => v.shape), ['parallelogram', 'asymmetric']);
+  assert.deepEqual(graph.nodes[1].lines, ['input mii', 'registered']);
+  assert.deepEqual(graph.nodes[3].style, { fill: '#ddd', stroke: '#555' });
+  assert.equal(graph.edges[2].label, 'next');
+  assert.equal(graph.edges[2].arrow, true);
+  assert.equal(graph.edges[2].thick, true);
+  assert.throws(() => buildGraph('flowchart LR\na:::missing'), /Line 2: Unknown class: missing/);
+  assert.throws(() => buildGraph('flowchart LR\na:::'), /Line 2: Expected class name/);
+  elements.length = 0;
+  draw(graph);
+  for (const i of [0, 1]) {
+    const rendered = elements.find(e => e.attrs['data-node'] === i);
+    assert.equal(rendered.children.find(e => e.tag === 'polygon').attrs.fill, '#eef');
+    assert.equal(rendered.children.find(e => e.tag === 'text').attrs.fill, '#10141c');
+  }
+  const feedback = elements.find(e => e.tag === 'path' && e.attrs['data-edge'] === 2);
+  assert.equal(feedback.attrs['stroke-width'], 3.4);
+  assert.equal(feedback.attrs['marker-end'], 'url(#arrow)');
+}
 console.log(`Passed: ${checked} orthogonal segments avoid every block, across all directions, feedback cycles, self-loops, long edges, and varying node sizes.`);

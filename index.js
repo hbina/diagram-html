@@ -45,7 +45,9 @@ function buildGraph(source) {
     '((': ['circle', ')', ')'],
     '([': ['stadium', ']', ')'],
     '[(': ['cylinder', ')', ']'],
-    '[[': ['subroutine', ']', ']']
+    '[[': ['subroutine', ']', ']'],
+    '[/': ['parallelogram', '/', ']'],
+    '>': ['asymmetric', ']']
   };
   function decodeLabel(label) {
     return label.split(/<\/?br\s*\/?\s*>|\\n/i).map(line => line.replace(/&([a-z]+);|#([a-z0-9]+);/gi, (entity, html, code) => {
@@ -260,15 +262,28 @@ function buildGraph(source) {
       if (!m) fail(li + 1, 'Expected node ID near ' + text.slice(p, p + 40));
       const id = m[0]; p += id.length; skip();
       const form = flowchartShapes[text.slice(p, p + 2)] || flowchartShapes[text[p]];
-      if (!form) return node(id);
-      const [shape, close, suffix] = form;
-      p += suffix ? 2 : 1;
-      const label = readLabel(close);
-      if (suffix) {
-        if (text[p] !== suffix) fail(li + 1, 'Expected ' + close + suffix + ' after ' + shape + ' label.');
-        p++;
+      let index;
+      if (form) {
+        const [shape, close, suffix] = form;
+        p += suffix ? 2 : 1;
+        const label = readLabel(close);
+        if (suffix) {
+          if (text[p] !== suffix) fail(li + 1, 'Expected ' + close + suffix + ' after ' + shape + ' label.');
+          p++;
+        }
+        index = node(id, decodeLabel(label), shape);
+      } else {
+        index = node(id);
       }
-      return node(id, decodeLabel(label), shape);
+      skip();
+      while (text.startsWith(':::', p)) {
+        p += 3;
+        const match = text.slice(p).match(/^[A-Za-z0-9_-]+/);
+        if (!match) fail(li + 1, 'Expected class name after :::.');
+        assignments.push({ ids: [id], name: match[0], line: li + 1 });
+        p += match[0].length; skip();
+      }
+      return index;
     }
     while (p < text.length) {
       skip(); if (text.startsWith('%%', p)) break;
@@ -320,9 +335,11 @@ function buildGraph(source) {
         continue;
       }
       let from = readNode(); skip();
-      while (text.startsWith('<-->', p) || text.startsWith('--', p) || text.startsWith('-.', p)) {
+      while (text.startsWith('<-->', p) || text.startsWith('--', p) || text.startsWith('-.', p) || text.startsWith('==>', p)) {
         let arrow = true, startArrow = false, dotted = false, label = '';
-        if (text.startsWith('<-->', p)) { startArrow = true; p += 4; }
+        const thick = text.startsWith('==>', p);
+        if (thick) p += 3;
+        else if (text.startsWith('<-->', p)) { startArrow = true; p += 4; }
         else if (text.startsWith('-.', p)) {
           dotted = true;
           if (text.startsWith('-.->', p)) p += 4;
@@ -346,7 +363,7 @@ function buildGraph(source) {
           p++; const end = text.indexOf('|', p); if (end < 0) fail(li + 1, 'Unclosed edge label.'); label = text.slice(p, end); p = end + 1;
         }
         label = decodeLabel(unquote(label.trim()));
-        const to = readNode(); edges.push({ from, to, label, arrow, startArrow, dotted });
+        const to = readNode(); edges.push({ from, to, label, arrow, startArrow, dotted, thick });
         if (edges.length > maxEdges) fail(li + 1, 'Edge count exceeds maxEdges (' + maxEdges + ').');
         from = to; skip();
       }
@@ -362,6 +379,13 @@ function buildGraph(source) {
       if (!target) fail(assignment.line, 'Unknown class target: ' + id);
       target.style = { ...target.style, ...style };
     }
+  }
+  for (const v of nodes) {
+    const hex = v.style?.fill?.match(/^#([a-f0-9]{3}|[a-f0-9]{6})$/i)?.[1];
+    if (!hex || v.style.color) continue;
+    const rgb = hex.length === 3 ? hex.replace(/./g, '$&$&') : hex;
+    const [r, g, b] = rgb.match(/../g).map(channel => parseInt(channel, 16));
+    v.darkLabel = 0.299 * r + 0.587 * g + 0.114 * b >= 145;
   }
   if (!direction || !nodes.length) throw new Error('Enter a flowchart or stateDiagram-v2 header and at least one node.');
   // Iterative Kosaraju groups cycles without exhausting the call stack.
@@ -574,12 +598,14 @@ flowchart LR
     }
     scene.querySelectorAll('[data-node]').forEach(g => {
       const i = Number(g.getAttribute('data-node')), selected = i === index;
+      const v = current.nodes[i];
       g.setAttribute('opacity', index === -1 || related.has(i) ? 1 : .2);
       g.setAttribute('aria-pressed', String(selected));
       const shape = g.querySelector('rect, polygon, circle, path');
-      shape.setAttribute('fill', selected ? '#365f62' : current.nodes[i].style?.fill || '#202f44');
-      shape.setAttribute('stroke', selected ? '#9ff5cf' : index !== -1 && related.has(i) ? '#8cb9ff' : current.nodes[i].style?.stroke || '#87a9d7');
+      shape.setAttribute('fill', selected ? '#365f62' : v.style?.fill || '#202f44');
+      shape.setAttribute('stroke', selected ? '#9ff5cf' : index !== -1 && related.has(i) ? '#8cb9ff' : v.style?.stroke || '#87a9d7');
       shape.setAttribute('stroke-width', selected ? 3 : 1.3);
+      if (v.darkLabel) g.querySelector('text').setAttribute('fill', selected ? '#e2ecfa' : '#10141c');
     });
     scene.querySelectorAll('[data-edge]').forEach(element => {
       const e = current.edges[Number(element.getAttribute('data-edge'))];
@@ -592,7 +618,7 @@ flowchart LR
       element.setAttribute('opacity', index === -1 || related ? 1 : .15);
       if (element.tagName === 'path') {
         element.setAttribute('stroke', highlighted ? color : '#637c9c');
-        element.setAttribute('stroke-width', highlighted ? 2.5 : 1.4);
+        element.setAttribute('stroke-width', (highlighted ? 2.5 : 1.4) + (e.thick ? 2 : 0));
         const marker = highlighted ? 'url(#arrow-' + kind + ')' : 'url(#arrow)';
         if (e.startArrow) element.setAttribute('marker-start', marker);
         if (e.arrow) element.setAttribute('marker-end', marker);
@@ -626,6 +652,7 @@ flowchart LR
     graph.edges.forEach((e, edgeIndex) => {
       const d = e.points.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ');
       const path = el('path', { d, 'data-edge': edgeIndex }); if (e.dotted) path.setAttribute('stroke-dasharray', '5 5'); if (e.startArrow) path.setAttribute('marker-start', 'url(#arrow)'); if (e.arrow) path.setAttribute('marker-end', 'url(#arrow)'); edgeGroup.append(path);
+      if (e.thick) path.setAttribute('stroke-width', 3.4);
       if (e.label) {
         // Multi-line labels grow upward so the last line keeps its place above the segment.
         const lines = e.label.split('\n');
@@ -653,6 +680,14 @@ flowchart LR
       }
       else if (v.shape === 'circle') g.append(el('circle', { ...attrs, cx: v.x + v.w / 2, cy: v.y + v.h / 2, r: v.w / 2 }));
       else if (v.shape === 'diamond') g.append(el('polygon', { ...attrs, points: `${v.x + v.w / 2},${v.y} ${v.x + v.w},${v.y + v.h / 2} ${v.x + v.w / 2},${v.y + v.h} ${v.x},${v.y + v.h / 2}` }));
+      else if (v.shape === 'parallelogram' || v.shape === 'asymmetric') {
+        const { x, y, w, h } = v;
+        // The sloped sides meet the horizontal routing ports at their midpoints.
+        const points = v.shape === 'parallelogram'
+          ? `${x + 8},${y} ${x + w + 8},${y} ${x + w - 8},${y + h} ${x - 8},${y + h}`
+          : `${x - 12},${y} ${x + w},${y} ${x + w},${y + h} ${x - 12},${y + h} ${x},${y + h / 2}`;
+        g.append(el('polygon', { ...attrs, points }));
+      }
       else if (v.shape === 'cylinder') {
         // Body outline with the bottom arc, then the visible front edge of the lid.
         const rx = v.w / 2, body = v.h - 20;
@@ -666,7 +701,7 @@ flowchart LR
         // Subroutines repeat the side edges just inside the box.
         for (const x of [v.x + 10, v.x + v.w - 10]) g.append(el('line', { x1: x, x2: x, y1: v.y, y2: v.y + v.h, stroke: attrs.stroke, 'stroke-width': 1.3, 'pointer-events': 'none' }));
       }
-      const text = el('text', { x: v.x + v.w / 2, y: v.y + v.h / 2 - (v.lines.length - 1) * 8.5 + 4 + (v.shape === 'cylinder' ? 5 : 0), fill: v.style?.color || '#e2ecfa', 'font-size': 13, 'text-anchor': 'middle' });
+      const text = el('text', { x: v.x + v.w / 2, y: v.y + v.h / 2 - (v.lines.length - 1) * 8.5 + 4 + (v.shape === 'cylinder' ? 5 : 0), fill: v.style?.color || (v.darkLabel ? '#10141c' : '#e2ecfa'), 'font-size': 13, 'text-anchor': 'middle' });
       v.lines.forEach((line, i) => text.append(el('tspan', { x: v.x + v.w / 2, dy: i ? 17 : 0 }, line))); g.append(text); nodeGroup.append(g);
     }
     fragment.append(edgeGroup, labels, nodeGroup); scene.replaceChildren(fragment);
