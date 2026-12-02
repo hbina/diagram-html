@@ -398,4 +398,21 @@ for (const edge of renderedEdges) {
   assert.equal(feedback.attrs['stroke-width'], 3.4);
   assert.equal(feedback.attrs['marker-end'], 'url(#arrow)');
 }
+{
+  const source = `flowchart LR
+    in --> cross{{"cross pointer (Gray)<br/>rx -#gt; core"}}:::boundary --> out
+    out --> plain{{Unquoted}}
+    classDef boundary fill:#eef,stroke:#669`;
+  for (const direction of ['LR', 'RL', 'TB', 'BT']) verify(source.replace('flowchart LR', 'flowchart ' + direction));
+  const graph = buildGraph(source);
+  assert.deepEqual(graph.nodes[1].lines, ['cross pointer (Gray)', 'rx -> core']);
+  assert.equal(graph.nodes[3].label, 'Unquoted');
+  assert.throws(() => buildGraph('flowchart LR\na{{"Open"}'), /Line 2: Expected \}\} after hexagon label/);
+  elements.length = 0;
+  draw(graph);
+  const rendered = elements.find(e => e.attrs['data-node'] === 1);
+  const outline = rendered.children.find(e => e.tag === 'polygon');
+  assert.equal(outline.attrs.points.split(' ').length, 6);
+  assert.equal(outline.attrs.fill, '#eef');
+}
 console.log(`Passed: ${checked} orthogonal segments avoid every block, across all directions, feedback cycles, self-loops, long edges, and varying node sizes.`);

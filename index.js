@@ -42,6 +42,7 @@ function buildGraph(source) {
     '[': ['rect', ']'],
     '(': ['round', ')'],
     '{': ['diamond', '}'],
+    '{{': ['hexagon', '}', '}'],
     '((': ['circle', ')', ')'],
     '([': ['stadium', ']', ')'],
     '[(': ['cylinder', ')', ']'],
@@ -450,6 +451,8 @@ function buildGraph(source) {
   for (const v of nodes) if (v.shape === 'circle') v.w = v.h = Math.max(64, v.lines.length * 17 + 28, ...v.lines.map(line => Array.from(line).length * 9 + 28));
   // Leave the full label width between the semicircular ends.
   for (const v of nodes) if (v.shape === 'stadium') v.w += v.h;
+  // Leave room for the tapered ends of hexagons.
+  for (const v of nodes) if (v.shape === 'hexagon') v.w += 40;
   const layerSizes = layers.map(layer => ({ depth: layer.reduce((m, i) => Math.max(m, horizontal ? nodes[i].w : nodes[i].h), 0), breadth: layer.reduce((sum, i) => sum + (horizontal ? nodes[i].h : nodes[i].w) + 32, 0) - 32 }));
   const outgoingLanes = new Int32Array(layers.length), incomingLanes = new Int32Array(layers.length);
   let longEdges = 0;
@@ -680,6 +683,11 @@ flowchart LR
       }
       else if (v.shape === 'circle') g.append(el('circle', { ...attrs, cx: v.x + v.w / 2, cy: v.y + v.h / 2, r: v.w / 2 }));
       else if (v.shape === 'diamond') g.append(el('polygon', { ...attrs, points: `${v.x + v.w / 2},${v.y} ${v.x + v.w},${v.y + v.h / 2} ${v.x + v.w / 2},${v.y + v.h} ${v.x},${v.y + v.h / 2}` }));
+      else if (v.shape === 'hexagon') {
+        const { x, y, w, h } = v;
+        const points = `${x + 20},${y} ${x + w - 20},${y} ${x + w},${y + h / 2} ${x + w - 20},${y + h} ${x + 20},${y + h} ${x},${y + h / 2}`;
+        g.append(el('polygon', { ...attrs, points }));
+      }
       else if (v.shape === 'parallelogram' || v.shape === 'asymmetric') {
         const { x, y, w, h } = v;
         // The sloped sides meet the horizontal routing ports at their midpoints.
